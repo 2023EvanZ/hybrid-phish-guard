@@ -58,6 +58,7 @@ Most pages that ask for a password, card number or code are legitimate: banks, s
 
 Choose the verdict from the evidence:
 - "phishing": clear signs of deception, e.g. the address imitates a brand it doesn't belong to, a login or payment form sends data to an unrelated site, a fake virus or security alert, a request for a wallet recovery phrase, or a "send crypto, get double back" offer.
+  Scams without a form count too: a page that pushes you to call, text or message a number about a problem, charge, prize or debt you didn't expect; an upfront fee to receive money, a loan, a job or a delivery; guaranteed investment returns; or payment by gift card, wire, crypto or payment app to someone you don't know.
 - "safe": no such signs. The site asks for details on its own domain, does not pretend to be someone else, and any form submits to the same site. Pages that explain or warn about scams are safe unless they ask you to act.
 - "suspicious": only when there are real warning signs but they are weak or conflicting. Do not use it just because a page has a login or payment form.
 
@@ -71,6 +72,8 @@ const FORMAT_VERDICT_ONLY = `{"verdict": "phishing" | "suspicious" | "safe", "co
 /** Flags that describe what a page asks for rather than how it behaves. */
 const NEUTRAL_FLAGS: ReadonlySet<ReasonCode> = new Set<ReasonCode>([
   "password-field", "payment-field", "bank-or-ssn-field", "otp-field", "form-builder-host", "private-network", "allowlisted",
+  // Phone number plus a price or deadline: on menus and listings as much as on scams.
+  "contact-pressure",
 ]);
 
 const DELIM = '"""';

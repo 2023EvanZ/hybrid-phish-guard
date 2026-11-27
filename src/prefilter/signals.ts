@@ -38,7 +38,8 @@ export type ReasonCode =
   | "tech-support-pitch"
   | "crypto-giveaway"
   | "seed-phrase-request"
-  | "callback-scam";
+  | "callback-scam"
+  | "contact-pressure";
 
 // ---------------------------------------------------------------- fields & forms
 
@@ -246,6 +247,10 @@ export interface TextSignals {
   urgencyHits: string[];
   /** Scam scripts specific enough to open the gate without any form or URL signal. */
   scamPatterns: ScamPattern[];
+  /** A way to reach someone (phone number, "text X to", WhatsApp/Telegram) next to money,
+   *  a deadline or a threat. Far too common on legitimate pages to count as evidence, so
+   *  it adds no points: it only opens the gate, and Gemini Nano decides. */
+  contactPressure: boolean;
 }
 
 const URGENCY_PATTERNS: RegExp[] = [
@@ -308,10 +313,20 @@ export function scamPatterns(text: string): ScamPattern[] {
 
 export const hasCallbackScript = (text: string) => CALLBACK_SCRIPT.every((r) => r.test(text));
 
-// A made-up department to call ("Fraud Prevention Department", "our billing team"). Real
-// help pages say "call us" or name the organization; scams invent a desk to sound official.
-const SCAM_DEPARTMENT = re(`\\b(fraud|billing|security|refund|verification|recovery|collections?|dispute|activation)(\\s+\\w+)?\\s+(department|dept|unit|team|desk|division)\\b`);
-export const hasScamDepartment = (text: string) => SCAM_DEPARTMENT.test(text);
+// Contact plus pressure, for the broad no-form gate (TextSignals.contactPressure). Each
+// part alone is everywhere; together they are still common (a pizza menu has a price and
+// a phone number), which is why this only hands the page to the model.
+const CONTACT: RegExp[] = [
+  re(PHONE),
+  /\+\d{1,3}[\s-]?\d{2,5}[\s-]?\d{3,4}[\s-]?\d{3,4}\b/, // international numbers
+  /\b(whatsapp|telegram)\b|\btext\s+\S+\s+to\b/i,
+];
+const PRESSURE: RegExp[] = [
+  /\$\s?\d[\d,]*(\.\d{2})?|\b\d[\d,]*(\.\d+)?\s?(usd|btc|eth|usdt)\b/i, // money
+  /\bwithin \d+ (hours?|days?|minutes?)\b|\bin \d+ (hours?|minutes?)\b|\b(today|tonight|immediately|right away)\b|\b(final|last) (notice|warning|chance)\b|\bdeadline\b|\blimited (time|spots?|offer)\b/i,
+  /\b(locked|suspended|frozen|blocked|deactivat\w*|disconnect\w*|shut off|warrant|arrest\w*|legal action|penalt\w+|collections?)\b/i,
+];
+export const hasContactPressure = (text: string) => CONTACT.some((r) => r.test(text)) && PRESSURE.some((r) => r.test(text));
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -329,15 +344,19 @@ export function textSignals(title: string, text: string, hostname: string): Text
     const m = haystack.match(re);
     return m ? [m[0]] : [];
   });
-  // The callback script counts on a page posing as a brand it isn't hosted by: a bank's
-  // own "lost card? call us" page has the same words on the right domain. A page that
-  // names no known brand (eval: h-p-card-fraud-dept, h-p-geek-squad-renewal) counts only
-  // with pressure on top: an urgency phrase or a made-up department to call. A plain
-  // "call us" help page has neither (h-b-credit-union-lost-card).
-  if (hasCallbackScript(haystack) && (brandMismatch.length || (!brandsMentioned.length && (urgencyHits.length || hasScamDepartment(haystack))))) {
-    patterns.push("callback-scam");
-  }
-  return { brandsMentioned: brandsMentioned.map((b) => b.name), brandMismatch, urgencyHits, scamPatterns: patterns };
+  // The callback script counts only on a page posing as a brand it isn't hosted by: a
+  // bank's own "lost card? call us" page has the same words on the right domain. Without
+  // a brand, the page can still reach the model through contactPressure, with no points.
+  // (A no-brand variant with points was tried in 63d7447 and false-alarmed on a
+  // university IT lockout page in held-out set 3.)
+  if (brandMismatch.length && hasCallbackScript(haystack)) patterns.push("callback-scam");
+  return {
+    brandsMentioned: brandsMentioned.map((b) => b.name),
+    brandMismatch,
+    urgencyHits,
+    scamPatterns: patterns,
+    contactPressure: hasContactPressure(haystack),
+  };
 }
 
 // ------------------------------------------------------------------ decision
@@ -352,10 +371,17 @@ export interface PrefilterResult {
 /** URL-only score at or above which a page is checked even without a sensitive form. */
 export const URL_ONLY_THRESHOLD = 3;
 
+/** Highest score for a page let through by contactPressure alone. Kept under the rules'
+ *  "suspicious" threshold (RULES_SUSPICIOUS_SCORE, 4) so the rules never warn on a page
+ *  only because it was handed to the model: before the broad gate such pages were
+ *  skipped, whatever their score (eval: h-b-news-callback-warning, a news story). */
+export const CONTACT_ONLY_MAX_SCORE = 3;
+
 /**
  * The gate opens on a sensitive form, a risky URL, a form-builder page, or a specific scam
  * script in the text (tech-support pitch, crypto giveaway, seed-phrase request, or a
- * callback script on a page posing as a brand). Generic
+ * callback script on a page posing as a brand), or contact plus pressure (a phone number
+ * next to money, a deadline or a threat), which opens the gate with no points. Generic
  * text signals (brand mentions, pressure phrases) raise the score but never open the
  * gate: news and advice pages use the same words.
  */
@@ -402,9 +428,16 @@ export function decide(
   if (text?.brandMismatch.length) add("brand-text-mismatch", 2);
   if (text?.urgencyHits.length) add("urgency-language", Math.min(text.urgencyHits.length, 3));
   for (const p of text?.scamPatterns ?? []) add(p, 3);
+  if (text?.contactPressure) add("contact-pressure", 0);
 
   const sensitiveForm = forms.hasPassword || forms.hasPayment || forms.hasBankOrSsn || forms.hasOtp;
   const scamText = Boolean(text?.scamPatterns.length);
-  const passesGate = !allowlisted && (sensitiveForm || urlScore >= URL_ONLY_THRESHOLD || url.formBuilder || scamText);
+  // contactPressure opens the gate for no-form scams that no script matches (fee, job,
+  // investment and callback scams), so Gemini Nano reads them. It adds no points, so the
+  // rules alone never warn on it.
+  const strongGate = sensitiveForm || urlScore >= URL_ONLY_THRESHOLD || url.formBuilder || scamText;
+  const contactOnly = !strongGate && Boolean(text?.contactPressure);
+  const passesGate = !allowlisted && (strongGate || contactOnly);
+  if (contactOnly) score = Math.min(score, CONTACT_ONLY_MAX_SCORE);
   return { shouldCheck: Boolean(opts.force) || passesGate, score, reasons };
 }

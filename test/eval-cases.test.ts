@@ -43,13 +43,16 @@ test("the eval set is roughly balanced", () => {
 // alarm, h-b-city-utility-paymentus) and the callback-scam signal caught h-p-coinbase-callback.
 // Re-baselined on 2026-11-27, when retired held-out set 2 joined the dev set (+4 caught by
 // the branded callback signal) and the no-brand callback rule caught h-p-card-fraud-dept.
+// Re-baselined again on 2026-11-27 for the broad no-form gate: retired set 3 joined, the
+// no-brand callback points were replaced by contact-pressure (no points), so two no-brand
+// scams now rely on the models (TP 41 -> 39) and one false alarm went away (13 -> 12).
 test("rules fallback does not regress below the recorded baseline", async () => {
   const { evaluateCases } = await import("../eval/evaluate.ts");
   const { summarize } = await import("../eval/metrics.ts");
   const { rulesClassifier } = await import("../src/triage/rules.ts");
   const s = summarize(await evaluateCases(ALL_CASES, rulesClassifier));
   assert.equal(s.gate.phishingChecked, 1, "every phishing case must reach a classifier");
-  assert.ok(s.lenient.tp >= 40, `lenient TP ${s.lenient.tp} < 40`);
+  assert.ok(s.lenient.tp >= 39, `lenient TP ${s.lenient.tp} < 39`);
   assert.ok(s.lenient.fp <= 12, `lenient FP ${s.lenient.fp} > 12`);
   assert.ok(s.strict.fp <= 0, `strict FP ${s.strict.fp} > 0`);
 });

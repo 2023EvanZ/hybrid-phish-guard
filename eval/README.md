@@ -1,10 +1,10 @@
 # Evaluation set
 
-85 hand-written, labeled page descriptions (39 phishing/scam, 46 benign) in
+Hand-written, labeled page descriptions in
 [cases/](cases), scored by `npm run eval`: the original 70, plus held-out set 1 since it
 was retired on 2026-11-26. Held-out set 4 (16 cases, [cases/heldout.ts](cases/heldout.ts)) is scored separately.
-Sets 2 and 3 ([cases/heldout-2.ts](cases/heldout-2.ts), [cases/heldout-3.ts](cases/heldout-3.ts)) were retired on 2026-11-27;
-set 2 is in the dev set and set 3 joins it with the change it drives. Each case is a URL, title, visible text and
+Sets 2 and 3 ([cases/heldout-2.ts](cases/heldout-2.ts), [cases/heldout-3.ts](cases/heldout-3.ts)) were retired on 2026-11-27
+and are in the dev set, which is now 111 cases (52 phishing, 59 benign). Each case is a URL, title, visible text and
 form field list; it is turned into `PageFeatures` by the same pure prefilter code the
 content script runs, then passed through the prefilter gate and a classifier.
 
@@ -37,6 +37,44 @@ next change widens the gate for no-form pages so Gemini Nano decides, so set 3 i
 kinds, 8 ordinary pages full of prices, deadlines and phone numbers) was written and
 committed before the change. Its header records the candidate gate and the cases added to
 break it. Rules alone can only measure the gate on these; model verdicts need a model run.
+
+**The change** ([src/prefilter/signals.ts](../src/prefilter/signals.ts)): a new
+`contact-pressure` reason opens the gate when a page has a way to reach someone (a phone
+number, an international number, "text X to", WhatsApp or Telegram) next to money, a
+deadline or a threat. It adds **no points**, and a page let through by it alone has its
+score capped at 3, under the rules' "suspicious" line: the rules never warn because of it,
+Gemini Nano decides. A Nano "phishing" on such a low-score page already goes to the cloud
+for a second opinion (`unsupported-phishing`), and a confident Nano "safe" sends nothing
+anywhere. The no-brand callback points from 63d7447 are removed (they false-alarmed on a
+university page in set 3), and the model prompt now describes scams without a form (fees,
+jobs, investments, unexpected calls to action, gift-card or payment-app payment). The flag
+is shown to the model as page content, not as a warning sign.
+
+**Rules only:**
+
+| | Before | After |
+|---|---|---|
+| Dev (111, sets 1-3 included): phishing pages reaching a model | 47/52 | 52/52 |
+| Dev: benign pages sent to a model | 36/59 | 42/59 |
+| Dev: rules lenient recall / false alarms | 41/52, 13/59 | 39/52, 12/59 |
+| Held-out set 4: scams reaching a model | 0/8 | 7/8 |
+| Held-out set 4: benign pages sent to a model | 0/8 | 8/8 |
+| Held-out set 4: rules recall / false alarms | 0/8, 0/8 | 0/8, 0/8 |
+
+- **The gate doesn't discriminate, by design.** On set 4 it passes 7 of 8 scams and all 8
+  ordinary pages (a pizza menu, a listing, a church giving page). Its job is to hand pages
+  to Nano, and whether that's a win depends entirely on Nano's verdicts, which no model
+  run has measured yet. Until model run 6, this is a bet, not a result.
+- **Cost:** many more pages get a Nano call (on-device; latency and battery, nothing sent),
+  and some more get a cloud call when Nano is unsure or says "phishing". Real browsing has
+  far more phone-number-and-price pages than this eval does. The privacy stats will show
+  the cloud share honestly.
+- **Rules recall drops by 2 on the dev set** (`h-p-card-fraud-dept`,
+  `h-p-online-banking-suspended`): they lost their regex points and now rely on the
+  models. The rules fallback only decides when the models fail.
+- **The miss:** `h-p-lottery-email-only` has no phone number, only an email address and a
+  fee, so the gate still skips it.
+- Nothing was changed after the set 4 score.
 
 ## Held-out set 3, frozen before the no-brand callback change (2026-11-27)
 
