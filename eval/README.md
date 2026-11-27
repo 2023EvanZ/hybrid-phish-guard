@@ -2,9 +2,9 @@
 
 85 hand-written, labeled page descriptions (39 phishing/scam, 46 benign) in
 [cases/](cases), scored by `npm run eval`: the original 70, plus held-out set 1 since it
-was retired on 2026-11-26. Held-out set 3 (14 cases, [cases/heldout.ts](cases/heldout.ts)) is scored separately;
-set 2 ([cases/heldout-2.ts](cases/heldout-2.ts)) was retired on 2026-11-27 and joins the dev set with the
-change it drives. Each case is a URL, title, visible text and
+was retired on 2026-11-26. Held-out set 4 (16 cases, [cases/heldout.ts](cases/heldout.ts)) is scored separately.
+Sets 2 and 3 ([cases/heldout-2.ts](cases/heldout-2.ts), [cases/heldout-3.ts](cases/heldout-3.ts)) were retired on 2026-11-27;
+set 2 is in the dev set and set 3 joins it with the change it drives. Each case is a URL, title, visible text and
 form field list; it is turned into `PageFeatures` by the same pure prefilter code the
 content script runs, then passed through the prefilter gate and a classifier.
 
@@ -28,6 +28,15 @@ content script runs, then passed through the prefilter gate and a classifier.
   gets no warning, so it counts as a "safe" prediction in the scores below.
 - **Strict**: only a `phishing` verdict counts as a warning.
 - **Lenient**: `suspicious` counts too (the UI warns on both).
+
+## Held-out set 4, frozen before the broad no-form gate (2026-11-27)
+
+Set 3 showed that most no-form scams never reach a model: the regex gate skips them. The
+next change widens the gate for no-form pages so Gemini Nano decides, so set 3 is retired
+([cases/heldout-3.ts](cases/heldout-3.ts)) and set 4 (16 no-form pages: 8 scams of several
+kinds, 8 ordinary pages full of prices, deadlines and phone numbers) was written and
+committed before the change. Its header records the candidate gate and the cases added to
+break it. Rules alone can only measure the gate on these; model verdicts need a model run.
 
 ## Held-out set 3, frozen before the no-brand callback change (2026-11-27)
 
